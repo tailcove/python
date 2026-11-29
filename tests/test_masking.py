@@ -71,6 +71,27 @@ def test_masks_the_value_after_a_secret_key(text: str, expected: str):
     assert mask_text(text) == expected
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["GET /reset?token=[redacted]&x=1", "api_key=[key] next", '{"password":"[redacted]"}', "Authorization: [redacted]"],
+)
+def test_leaves_values_that_are_already_masked(text: str):
+    assert mask_text(text) == text
+
+
+@pytest.mark.parametrize("text", [vector[0] for vector in SECRET_VECTORS + KEY_VECTORS] + [CONTEXT_MESSAGE])
+def test_masking_twice_changes_nothing(text: str):
+    once = mask_text(text)
+
+    assert mask_text(once) == once
+
+
+def test_masking_a_context_twice_changes_nothing():
+    once = mask_context(json.loads(CONTEXT_IN))
+
+    assert mask_context(once) == once
+
+
 @pytest.mark.parametrize("text, expected", KEY_VECTORS)
 def test_masks_credentials_known_by_their_shape(text: str, expected: str):
     assert mask_text(text) == expected
@@ -88,6 +109,7 @@ def test_knows_keys_that_name_a_secret(key: str):
 @pytest.mark.parametrize(
     "key",
     ["max_tokens", "token_count", "password_changed_at", "user", "secretary", "tokens", "has_password_reset", "",
+     "session_id", "sessionId",
      "x" * 57 + "password"],
 )
 def test_leaves_ordinary_keys_alone(key: str):
@@ -317,6 +339,14 @@ def test_a_masking_failure_sends_a_placeholder_and_no_context(server, monkeypatc
     assert line is not None
     assert line["message"] == "[redacted: masking failed]"
     assert line["context"] == {}
+
+
+def test_handler_keeps_session_id_in_extra(server):
+    line = _ship(server, make_record(message="session_id=abc123 started", extra={"session_id": "abc123"}))
+
+    assert line is not None
+    assert line["message"] == "session_id=abc123 started"
+    assert line["context"] == {"session_id": "abc123"}
 
 
 def test_handler_leaves_the_callers_extra_untouched(server):

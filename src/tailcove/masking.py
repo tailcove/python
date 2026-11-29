@@ -42,7 +42,6 @@ _SECRET_NAMES: FrozenSet[str] = frozenset(
         "cookies",
         "setcookie",
         "jwt",
-        "sessionid",
         "credentials",
         "credential",
         "dsn",
@@ -285,11 +284,19 @@ def _secrets(text: str, extra: FrozenSet[str]) -> str:
         if colon and not key_quote and not quote and not header:
             continue
 
+        value_start = j + 1 if quote else j
+
+        # Already masked (by an earlier pass): left exactly as it is, so masking twice changes nothing.
+        if text.startswith(REDACTED, value_start):
+            i = max(i, value_start + len(REDACTED))
+            continue
+        if text.startswith(KEY, value_start):
+            i = max(i, value_start + len(KEY))
+            continue
+
         if quote:
-            value_start = j + 1
             value_end = _quoted_end(text, value_start, quote)
         else:
-            value_start = j
             value_end = value_start
             pattern = _PLAIN_VALUE
 
