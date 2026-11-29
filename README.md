@@ -61,6 +61,37 @@ Buffered records are flushed when your program exits normally, because Python's 
 
 Records are sent once `batch_size` is reached or `batch_seconds` has passed, whichever comes first. They are never sent one HTTP request per log call. To send whatever is buffered right now, call `handler.flush()`. It blocks until the background thread confirms.
 
+### Masking secrets
+
+Passwords, tokens and keys are masked before a record leaves your process, with the same rules the Tailcove server uses. It's on by default.
+
+A context value under a key like `password`, `api_key`, `DB_PASSWORD`, `Authorization` or `cookies` becomes `"[redacted]"`, nested dicts and lists included. `None` and booleans stay, so `has_password: True` still arrives.
+
+In the message, in every other string in the context and in a logged exception, the value after such a key (`token=abc`, `"password": "x"`, `Authorization: Bearer abc`) becomes `[redacted]`. Credentials with a known shape, like JWTs, AWS access key ids, Stripe and GitHub tokens or a private key block, become `[key]`. Objects in `extra` that aren't plain JSON values are turned into text first (the same text they'd be sent as), so that text gets checked too.
+
+These arguments control it:
+
+- `mask_secrets` (default `True`): set it to `False` to send records exactly as logged. `before_send` still runs.
+- `secret_keys` (default `()`): more key names to treat as secret, such as `["customer_ssn"]`. Names match whole, ignoring case, `-`, `_`, `.` and spaces, so `customer_ssn` also covers `Customer-SSN`.
+- `before_send` (default `None`): a function that gets each entry after masking. Return the entry, changed or not, or `None` to drop it. If it raises, the error goes through `handleError()` like any other logging error and the masked entry is sent as it was.
+
+The entry is a dict with `message`, `level`, `context`, `host` and `ts`:
+
+```python
+def before_send(entry):
+    if entry["message"].startswith("health check"):
+        return None
+    entry["context"]["release"] = os.environ.get("RELEASE", "dev")
+    return entry
+
+
+handler = TailcoveHandler(
+    token=os.environ["TAILCOVE_TOKEN"],
+    secret_keys=["customer_ssn"],
+    before_send=before_send,
+)
+```
+
 ## Structured context
 
 Anything you pass in `extra={...}` is shipped as the line's context, with the same keys:
