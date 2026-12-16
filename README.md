@@ -1,21 +1,10 @@
 <a href="https://tailcove.dev/docs/sending-logs/python"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/python-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/python-light.svg"><img alt="tailcove: Tailcove for Python. Version, runtime support, size and license." src="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/python-dark.svg" width="100%"></picture></a>
 
-<p align="center">
-  <a href="https://tailcove.dev/docs/sending-logs/python">Documentation</a> &nbsp;·&nbsp;
-  <a href="https://tailcove.dev/register">Get started free</a> &nbsp;·&nbsp;
-  <a href="https://pypi.org/project/tailcove/">View on PyPI</a> &nbsp;·&nbsp;
-  <a href="https://github.com/tailcove/python/issues/new/choose">Report a bug</a>
-</p>
+## Introduction
 
-<h3 align="center">Send Python logs to Tailcove with the standard logging module.</h3>
+`tailcove` is a standard `logging.Handler` that sends your Python app's logs to Tailcove, where you can search them, follow them live and get alerts on them. It batches records on a background thread, masks passwords and tokens before they leave your process, and has no required dependencies. It drops into Django's `LOGGING` or a Flask app logger.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/features-python-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/features-python-light.svg">
-  <img alt="tailcove features" src="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/features-python-dark.svg" width="100%">
-</picture>
-
-## Install
+## Installation
 
 ```bash
 pip install tailcove
@@ -23,182 +12,22 @@ pip install tailcove
 
 Requires Python 3.9 or newer.
 
-## Quick start
+## Official documentation
 
-**1. Get a token.** Create a source in your [Tailcove dashboard](https://tailcove.dev) and copy its ingest token. It is shown only once, so save it somewhere safe (an environment variable is ideal).
+Setup, options and examples for Tailcove for Python are in the [Tailcove documentation](https://tailcove.dev/docs/sending-logs/python).
 
-**2. Add the handler.**
+## Contributing
 
-```python
-import logging
-import os
+Thank you for considering contributing to Tailcove for Python! Please read the [contribution guide](https://github.com/tailcove/.github/blob/main/CONTRIBUTING.md) before you open a pull request.
 
-from tailcove import TailcoveHandler
+## Code of conduct
 
-logger = logging.getLogger("myapp")
-logger.addHandler(TailcoveHandler(token=os.environ["TAILCOVE_TOKEN"]))
-logger.setLevel(logging.INFO)
+To keep the Tailcove community welcoming to everyone, please review and follow the [Code of Conduct](https://github.com/tailcove/.github/blob/main/CODE_OF_CONDUCT.md).
 
-logger.info("user signed up", extra={"user_id": 42})
-logger.error("payment failed", extra={"order_id": 99, "reason": "card_declined"})
-```
+## Security vulnerabilities
 
-**3. Open Tailcove.** Your records appear in search and live tail within a couple of seconds.
+Please review [our security policy](https://github.com/tailcove/.github/blob/main/SECURITY.md) on how to report a security vulnerability. Don't open a public issue for one.
 
-Buffered records are flushed when your program exits normally, because Python's own `logging.shutdown()` closes every handler.
+## License
 
-## Options
-
-| Argument | Default | What it does |
-|---|---|---|
-| `token` | — | Your source's ingest token. **Required.** |
-| `endpoint` | `https://ingest.tailcove.dev/api/v1/logs` | The ingest URL. Only change this if you self-host. |
-| `batch_size` | `50` | Send once this many records are buffered. |
-| `batch_seconds` | `2.0` | Send once this many seconds have passed since the first buffered record. |
-| `timeout` | `2.0` | Seconds a delivery attempt may take before giving up. |
-| `trace_limit` | `10` | Most stack frames kept when a logged exception is rendered. |
-| `level` | `logging.NOTSET` | Lowest level this handler processes, on top of the logger's own level. |
-
-Records are sent once `batch_size` is reached or `batch_seconds` has passed, whichever comes first. They are never sent one HTTP request per log call. To send whatever is buffered right now, call `handler.flush()`. It blocks until the background thread confirms.
-
-### Masking secrets
-
-Passwords, tokens and keys are masked before a record leaves your process, with the same rules the Tailcove server uses. It's on by default.
-
-A context value under a key like `password`, `api_key`, `DB_PASSWORD`, `Authorization` or `cookies` becomes `"[redacted]"`, nested dicts and lists included. `None` and booleans stay, so `has_password: True` still arrives.
-
-In the message, in every other string in the context and in a logged exception, the value after such a key (`token=abc`, `"password": "x"`, `Authorization: Bearer abc`) becomes `[redacted]`. Credentials with a known shape, like JWTs, AWS access key ids, Stripe and GitHub tokens or a private key block, become `[key]`. Objects in `extra` that aren't plain JSON values are turned into text first (the same text they'd be sent as), so that text gets checked too.
-
-These arguments control it:
-
-- `mask_secrets` (default `True`): set it to `False` to send records exactly as logged. `before_send` still runs.
-- `secret_keys` (default `()`): more key names to treat as secret, such as `["customer_ssn"]`. Names match whole, ignoring case, `-`, `_`, `.` and spaces, so `customer_ssn` also covers `Customer-SSN`.
-- `before_send` (default `None`): a function that gets each entry after masking. Return the entry, changed or not, or `None` to drop it. If it raises, the error goes through `handleError()` like any other logging error and the masked entry is sent as it was.
-
-The entry is a dict with `message`, `level`, `context`, `host` and `ts`:
-
-```python
-def before_send(entry):
-    if entry["message"].startswith("health check"):
-        return None
-    entry["context"]["release"] = os.environ.get("RELEASE", "dev")
-    return entry
-
-
-handler = TailcoveHandler(
-    token=os.environ["TAILCOVE_TOKEN"],
-    secret_keys=["customer_ssn"],
-    before_send=before_send,
-)
-```
-
-## Structured context
-
-Anything you pass in `extra={...}` is shipped as the line's context, with the same keys:
-
-```python
-logger.info("order placed", extra={"order_id": 99, "total_cents": 4200})
-```
-
-## Exceptions
-
-Log with `exc_info=True`, or use `logger.exception(...)` inside an `except` block, and the exception is sent as structured data and not as a flattened string:
-
-```python
-try:
-    charge_card(order)
-except CardDeclined:
-    logger.error("payment failed", exc_info=True)
-```
-
-```json
-"exception": {
-    "class": "billing.errors.CardDeclined",
-    "message": "insufficient funds",
-    "location": "/app/billing/charge.py:42",
-    "trace": [
-        "/app/billing/charge.py:42 in charge_card",
-        "/app/orders/service.py:17 in place_order"
-    ]
-}
-```
-
-`location` is where the exception was raised, and `trace` is limited to `trace_limit` frames. It's the same shape the Laravel, Node and browser libraries use, so the same error groups into one issue whichever app reported it.
-
-## Frameworks
-
-### Django
-
-Add the handler to `LOGGING` in `settings.py`:
-
-```python
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "handlers": {
-        "tailcove": {
-            "class": "tailcove.TailcoveHandler",
-            "token": env("TAILCOVE_TOKEN"),
-        },
-    },
-    "root": {
-        "handlers": ["console", "tailcove"],
-        "level": "INFO",
-    },
-    "loggers": {
-        "django.request": {
-            "handlers": ["tailcove"],
-            "level": "ERROR",
-            "propagate": True,
-        },
-    },
-}
-```
-
-### Flask
-
-Attach the handler to the app logger, or to the root logger if you want every `logging.getLogger(__name__)` in the app to ship too:
-
-```python
-from flask import Flask
-from tailcove import TailcoveHandler
-
-app = Flask(__name__)
-app.logger.addHandler(TailcoveHandler(token=app.config["TAILCOVE_TOKEN"]))
-app.logger.setLevel("INFO")
-
-
-@app.errorhandler(Exception)
-def handle_exception(exc):
-    app.logger.error("unhandled exception", exc_info=exc)
-    raise
-```
-
-## When delivery fails
-
-Network errors and non-2xx responses never raise into your code. `emit()` follows the standard `Handler` convention and routes its own failures through `handleError()`. Errors on the background thread are caught and printed to stderr. Logging is best-effort by design.
-
-## Help and feedback
-
-- **Docs:** [tailcove.dev/docs/sending-logs/python](https://tailcove.dev/docs/sending-logs/python)
-- **Bugs and feature requests:** [open an issue](https://github.com/tailcove/python/issues/new/choose)
-- **Security problems:** please email **security@tailcove.dev** instead of opening a public issue.
-
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/footer-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/footer-light.svg">
-  <img alt="Tailcove." src="https://raw.githubusercontent.com/tailcove/.github/main/profile/assets/packages/footer-dark.svg" width="100%">
-</picture>
-
-<p align="center">
-  <a href="https://tailcove.dev/docs/sending-logs/python">Documentation</a> &nbsp;·&nbsp;
-  <a href="https://tailcove.dev/register">Get started free</a> &nbsp;·&nbsp;
-  <a href="https://github.com/tailcove/python/issues/new/choose">Report a bug</a> &nbsp;·&nbsp;
-  <a href="LICENSE">MIT License</a>
-</p>
-
-<p align="center">
-  <sub>More Tailcove libraries: <a href="https://github.com/tailcove/laravel">Laravel</a> &nbsp;·&nbsp; <a href="https://github.com/tailcove/node">Node.js</a> &nbsp;·&nbsp; <a href="https://github.com/tailcove/browser">Browser</a> &nbsp;·&nbsp; <a href="https://github.com/tailcove/agent">Agent</a></sub>
-</p>
+Tailcove for Python is open-source software licensed under the [MIT license](https://github.com/tailcove/python/blob/main/LICENSE).
